@@ -11,6 +11,9 @@
     const Engine = window.AudioContext || window.webkitAudioContext
     const localFiles = location.protocol === 'file:' && !files.wind.startsWith('data:')
     const playing = new Map()
+    // 原版外机从接触器吸合到压缩机起转约 9.2 秒，末尾才与循环风声重叠。
+    const WIND_DELAY = 7.5
+    let pendingStartup = false
     let context, buffers, ready, revision = 0
 
     function prepare() {
@@ -30,7 +33,7 @@
     }
 
     // 统一两种播放方式的淡入、调速和停止，旧声音结束时不影响下一次开机。
-    function voice(name, volume, rate = 1, fade = 0) {
+    function voice(name, volume, rate = 1, fade = 0, delay = 0) {
       const previous = playing.get(name)
       if (previous) previous.stop(0.012)
       const loop = name === 'wind'
@@ -44,6 +47,7 @@
       if (buffers) {
         const node = context.createBufferSource()
         const gain = context.createGain()
+        const startAt = context.currentTime + delay
         node.buffer = buffers[name]
         node.loop = loop
         node.playbackRate.value = rate
@@ -55,16 +59,20 @@
           end()
         }
         set = (level, speed, seconds) => {
-          const now = context.currentTime
+          const now = Math.max(context.currentTime, startAt)
           gain.gain.setTargetAtTime(level, now, seconds / 4)
           node.playbackRate.setTargetAtTime(speed, now, seconds / 3)
         }
         stop = seconds => {
+          if (context.currentTime < startAt) {
+            node.stop()
+            return
+          }
           set(0, loop ? 0.65 : rate, seconds)
           node.stop(context.currentTime + seconds)
         }
         if (fade) set(volume, rate, fade)
-        node.start()
+        node.start(startAt)
       } else {
         const node = new Audio(files[name])
         node.loop = loop
@@ -72,8 +80,13 @@
         node.playbackRate = rate
         node.volume = fade ? 0 : volume
         node.onended = node.onerror = end
-        let timer
+        let timer, pending
         set = (level, speed, seconds) => {
+          if (pending) {
+            volume = level
+            node.playbackRate = speed
+            return
+          }
           clearInterval(timer)
           const from = node.volume, start = performance.now()
           node.playbackRate = speed
@@ -87,13 +100,23 @@
           }, 24)
         }
         stop = seconds => {
+          if (pending) {
+            clearTimeout(pending)
+            end()
+            return
+          }
           if (seconds > 0.03) return set(0, rate, seconds)
           clearInterval(timer)
           node.pause()
           end()
         }
-        if (fade) set(volume, rate, fade)
-        node.play().catch(end)
+        const start = () => {
+          pending = null
+          if (fade) set(volume, node.playbackRate, fade)
+          node.play().catch(end)
+        }
+        if (delay) pending = setTimeout(start, delay * 1000)
+        else start()
       }
       playing.set(name, { set, stop })
     }
@@ -110,28 +133,32 @@
       const wind = playing.get('wind')
       if (wind && event === 'setting') {
         wind.set(gain, rate, 0.7)
+      } else if (event === 'power') {
+        voice('start', 0.45)
+        voice('wind', gain, rate, 1.65, WIND_DELAY)
       } else {
-        if (event === 'power') voice('start', 0.65)
-        voice('wind', gain, rate, event === 'power' ? 1.8 : 0.35)
+        voice('wind', gain, rate, 0.35)
       }
     }
 
     function update(state, event) {
       if (event === 'init') return
       const token = ++revision
+      if (!state.power || state.muted) pendingStartup = false
+      else if (event === 'power') pendingStartup = true
       // 待机时取消静音无需启动音频设备，也不要唤醒已挂起的上下文。
       if (event === 'mute' && !state.power && !state.muted) return
       if (!state.muted && !ready && !context) prepare()
       if (!state.muted && context?.state === 'suspended') context.resume().catch(() => {})
-      if (ready && !buffers) {
-        ready.then(() => {
-          if (token !== revision) return
-          apply(state, event)
-          if (!playing.size && context) context.suspend().catch(() => {})
-        })
-      } else {
-        apply(state, event)
+      const run = () => {
+        if (token !== revision) return
+        // 解码期间调温或切换风速，仍须先播放开机录音。
+        apply(state, pendingStartup ? 'power' : event)
+        pendingStartup = false
+        if (!playing.size && context) context.suspend().catch(() => {})
       }
+      if (ready && !buffers) ready.then(run)
+      else run()
     }
 
     return { update }

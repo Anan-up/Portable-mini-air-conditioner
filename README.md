@@ -25,6 +25,7 @@ The unit starts in standby. Use Tab to move between buttons and Space or Enter t
 ## Settings and sound
 
 - From November through February, the default is heating at 28°C. The rest of the year, it is cooling at 22°C. The browser saves mode, temperature, fan speed and mute preferences for 30 days after the last change. If storage is blocked, controls still work for the current session.
+- Startup plays the complete original [outdoor unit recording](all-files/power.mp3) at its original speed (about 9.2 seconds). The wind fades in at 7.5 seconds. Changing speed, temperature or mode during startup keeps the recording playing.
 - Audio loads on the first audible action. The wind loop uses a crossfade at the seam, changes speed smoothly and fades out on shutdown. The wind sound was adapted from the existing recording credited in its metadata to InspectorJ, “28.9.17”.
 
 ## Files
