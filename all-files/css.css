@@ -1,94 +1,356 @@
 @font-face {
-  font-family: "number";
-  src: url(number.ttf) format("truetype");
+  font-family: Breeze;
+  src: url(./number.ttf) format("truetype");
   font-display: swap;
 }
 
-* { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-
-body {
-  font-family: -apple-system, BlinkMacSystemFont, "Helvetica Neue", "PingFang SC", "Microsoft YaHei", sans-serif;
-  background: #fff;
-  user-select: none;
-  padding-top: 20px;
+:root {
+  --ink: #24435b;
+  --text: #506e82;
+  --sky: #dbeefa;
+  --glow: #f9fcff;
+  --low: #c9e3f4;
+  --air: #62baf3;
+  --led: #1679bf;
+  --wind-time: 1.7s;
+}
+body[data-mode="hot"][data-power="on"] {
+  --ink: #62412c;
+  --text: #815a42;
+  --sky: #ffebd4;
+  --glow: #fffaf1;
+  --low: #f5d5b7;
+  --air: #ffa242;
+  --led: #bd5b12;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --sky: #192f43; --glow: #324f65; --low: #102332; --ink: #edf7ff; --text: #bfdaef; }
+  body[data-mode="hot"][data-power="on"] {
+    --sky: #392923; --glow: #634836; --low: #251f20; --ink: #fff6e7; --text: #f1cfb0;
+  }
 }
 
-.ac-size { margin: 0 auto; width: 85%; min-width: 250px; max-width: 500px; }
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body {
+  color: var(--ink);
+  background: radial-gradient(ellipse at 45% 26%, var(--glow) 0%, var(--sky) 60%, var(--low) 112%);
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: 16px 0;
+  display: grid;
+  place-items: center;
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+svg {
+  display: block;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+header { margin-bottom: clamp(22px, 5.2vh, 55px); text-align: center; }
+h1 {
+  position: relative;
+  font-size: clamp(25px, min(4.3vh, 8vw), 40px);
+  line-height: 1.3;
+  letter-spacing: .095em;
+}
+.weather { position: absolute; width: 1.45em; left: 100%; top: -.35em; }
+header p {
+  font-size: clamp(14px, 1.9vh, 17px);
+  color: var(--text);
+  margin-top: .55em;
+  letter-spacing: .16em;
+}
 
-/* ===== 空调面板 ===== */
+/* 机身以自身宽度为单位缩放，1em 对应机身宽度的 1%。 */
+.wall {
+  font-size: min(.87vw, .71vh, 6px);
+  width: 100em;
+  position: relative;
+  height: calc(31em + clamp(75px, 14vh, 160px));
+}
 .ac {
   position: relative;
-  height: 150px;
-  border-radius: 10px 10px 20px 20px;
-  border: 1px solid #e0e0e0;
-  box-shadow: rgba(0,0,0,0.2) 0 3px 3px -2px,
-              rgba(0,0,0,0.14) 0 3px 4px 0,
-              rgba(0,0,0,0.12) 0 1px 8px 0;
+  height: 31em;
+  border-radius: 4.8em 4.8em 6em 6em;
+  background: linear-gradient(#fefefe, #dce4ea 75%, #b4c2cf);
+  box-shadow:
+    inset 0 -.6em .7em #8e9dac82, inset 0 .25em .3em #fff,
+    0 .3em .45em #2f4a621c, 0 2em 2em -1em #28415845, .8em 5em 6em -2.5em #26425945;
+}
+.face {
+  position: absolute;
+  inset: 0 0 6.4em;
+  z-index: 1;
+  border-radius: 4.8em 4.8em 2.1em 2.1em;
+  background:
+    linear-gradient(90deg, #aec1d022, transparent 4% 94%, #9baebf22),
+    linear-gradient(177deg, #eff4f8, #fff 28%, #fafcfd 69%, #e7edf3 98%);
+  box-shadow: inset .2em .45em .62em white, inset -.3em -.35em .55em #9daebd55,
+    0 .2em .2em #687b8c70, 0 .52em .7em #3246584a;
+}
+.face::before {
+  content: "";
+  position: absolute;
+  inset: 2.5em 1.3em auto;
+  height: .24em;
+  background: #bdcad479;
+  box-shadow: 0 .24em .12em #fff;
+  border-radius: 1em;
+}
+.label {
+  position: absolute;
+  left: 5em;
+  top: 6em;
+  width: 5.9em;
+  height: 8.26em;
+  background: url(./png.png) center / contain no-repeat;
+  filter: saturate(.85);
+}
+.brand {
+  position: absolute;
+  inset: 11% 0 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: .42em;
+  color: #8597a5;
+  font: bold max(9px, 2.35em) Arial, sans-serif;
+  letter-spacing: .2em;
+  text-shadow: 0 .1em #fff;
+}
+.brand svg { width: 1.85em; }
+.indicator, .temperature { position: absolute; display: flex; align-items: center; }
+.indicator {
+  right: min(2.6em, 5.1%);
+  bottom: 10%;
+  gap: .52em;
+  font-size: max(10px, 2em);
+  letter-spacing: .1em;
+  color: #576d7d;
+}
+#statusLed {
+  width: .64em;
+  height: .64em;
+  border-radius: 50%;
+  background: #eda246;
+  box-shadow: inset 0 .12em .15em #9a622a4f, 0 0 .65em #ffbe5e8a;
+}
+[data-power="on"] #statusLed { background: #46c28b; box-shadow: 0 0 .8em #46c28b; }
+[data-power="on"] #standby { display: none; }
+.temperature {
+  right: 5.1em;
+  top: 6em;
+  flex-direction: column;
+  align-items: end;
+  color: var(--led);
+  transition: opacity .22s;
+}
+#modeText { font-size: max(10px, 2.1em); font-weight: 600; letter-spacing: .06em; }
+.reading { display: flex; align-items: start; white-space: nowrap; }
+.reading b { font: normal 1em/1 Breeze, monospace; }
+.reading span { font: 500 .42em/1.25 Arial, sans-serif; padding-top: .25em; }
+.temperature .reading { font-size: max(28px, 9em); }
+body:not([data-power="on"]) .temperature { opacity: 0; }
+
+/* 出风栅格与导风板分离，关机时由导风板合拢。 */
+.grille, .louver {
+  position: absolute;
+  inset: 23.8em 4em 1.6em;
+  border-radius: 0 0 2.8em 2.8em;
+}
+.grille {
+  background:
+    linear-gradient(#12212c 4%, #20344344 53%, #1b30409e),
+    repeating-linear-gradient(90deg, #374959 0 2%, #50697b 2.06% 2.35%, #132838 2.4% 2.7%);
+  box-shadow: inset 0 -.3em .25em #253542a1, 0 .3em .2em #fafeff;
+}
+.louver {
+  border: .18em solid #aebeca;
+  background: linear-gradient(#c4d1dc, #ecf1f5 32%, #d0dbe5);
+  box-shadow: 0 .32em .3em #60748a44;
+  transform-origin: center bottom;
+  transition: transform .7s cubic-bezier(.22,.65,.33,1);
+}
+[data-power="on"] .louver { transform: translateY(.9em) scaleY(.38); }
+#wind {
+  position: absolute;
+  top: 31em;
+  bottom: 0;
+  left: 16%;
+  width: 68%;
+  display: flex;
+  justify-content: space-around;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity .25s;
+}
+[data-power="on"] #wind { opacity: 1; transition-delay: .28s; }
+#wind i {
+  --angle: 0deg;
+  height: 95%;
+  width: 5%;
+  transform-origin: 50% 0;
+  transform: rotate(var(--angle));
+  background: linear-gradient(transparent, var(--air) 24%, transparent 98%);
+  opacity: .6;
+  border-radius: 50%;
   overflow: hidden;
+  mask-image: linear-gradient(transparent, #000 24% 62%, transparent);
 }
-.ac .top { margin-top: 8px; border: 1px solid #e0e0e0; }
-.ac .logo {
-  display: block; position: absolute; top: 10px; left: 10px;
-  width: 50px; height: 70px;
-  background: url(./png.png); background-size: 100% 100%;
+#wind i::after {
+  content: "";
+  display: block;
+  height: 70%;
+  width: 26%;
+  margin: auto;
+  border-radius: 50%;
+  background: linear-gradient(transparent, #fff, transparent);
 }
-
-/* 温度显示（关机隐藏） */
-.ac .temperature { display: none; position: absolute; top: 25px; right: 30px; color: #ccc; }
-.ac .temperature .number b {
-  font-weight: normal; font-size: 32px; font-family: "number";
-  text-shadow: 0 0 2px rgba(0,0,0,.1);
+#wind i:nth-child(1) { --angle: 22deg; }
+#wind i:nth-child(2) { --angle: 11deg; --delay: -.35s; }
+#wind i:nth-child(3) { --delay: -.65s; }
+#wind i:nth-child(4) { --angle: -11deg; --delay: -.35s; }
+#wind i:nth-child(5) { --angle: -22deg; }
+[data-power="on"] #wind i::after {
+  animation: blow var(--wind-time) var(--delay, 0s) linear infinite;
 }
-.ac .temperature .number i {
-  font-size: 28px; font-style: normal; font-family: "number";
-  text-shadow: 0 0 2px rgba(0,0,0,.1);
-}
-.ac .temperature .mode { display: block; text-align: left; font-size: 14px; line-height: 20px; }
-
-/* 状态指示灯 */
-.ac .status {
-  display: block; position: absolute; right: 10px; bottom: 15px;
-  width: 4px; height: 4px; border-radius: 50%; background: #e0e0e0;
-}
-.ac .status.on { background: #38f709; }
-
-/* ===== 出风动画 ===== */
-.wind {
-  display: flex; justify-content: space-around;
-  margin: 25px auto; height: 44px;
-  opacity: 0; transition: opacity 1s;
-}
-.wind i { display: block; width: 5px; height: 44px; background: #bbb; }
-.wind.blow i { animation: sway 1.6s ease-in-out infinite alternate; }
-.wind.blow i:nth-child(2) { animation-delay: .3s; }
-.wind.blow i:nth-child(3) { animation-delay: .6s; }
-@keyframes sway {
-  from { transform: rotate(10deg); }
-  to   { transform: rotate(-10deg); }
+[data-fan="1"] { --wind-time: 2.25s; }
+[data-fan="3"] { --wind-time: 1.05s; }
+@keyframes blow {
+  from { transform: translateY(-90%); }
+  to { transform: translateY(144%); }
 }
 
-/* ===== 按钮 ===== */
-.buttons { display: flex; justify-content: center; }
-.buttons .button {
-  display: block; position: relative; margin: 8px;
-  width: 56px; height: 56px; border-radius: 50%;
-  overflow: hidden; cursor: pointer;
-  box-shadow: rgba(0,0,0,0.2) 0 3px 5px -1px,
-              rgba(0,0,0,0.14) 0 6px 10px 0,
-              rgba(0,0,0,0.12) 0 1px 18px 0;
-  transition: background-color 250ms cubic-bezier(0.4,0,0.2,1),
-              box-shadow 250ms cubic-bezier(0.4,0,0.2,1),
-              opacity 200ms;
+/* 遥控器 */
+.remote {
+  --pad: clamp(15px, 2.7vh, 26px);
+  display: grid;
+  gap: var(--pad);
+  padding: calc(var(--pad) + 4px) clamp(20px, 5.6vw, 31px) var(--pad);
+  width: min(90vw, clamp(296px, 42vh, 372px));
+  background: linear-gradient(155deg, #fff, #f1f5f9 48%, #e7eef4);
+  border-radius: 42px;
+  color: #354e64;
+  box-shadow:
+    inset 2px 3px 4px #fff, inset -2px -3px 4px #b7c5d482,
+    0 2px 0 #c3ced8, 0 7px 0 #d2dce7, 0 9px 1px #a3b4c4,
+    0 16px 15px -8px #1831493d, 0 27px 36px -12px #19375238;
 }
-.buttons .button:active, .buttons .button.active {
-  opacity: .7;
-  box-shadow: rgba(0,0,0,0.2) 0 5px 7px -1px,
-              rgba(0,0,0,0.14) 0 8px 12px 0,
-              rgba(0,0,0,0.12) 0 3px 20px 0;
+.remote > div { display: flex; justify-content: space-between; align-items: center; }
+button {
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  color: inherit;
+  border: none;
+  background: linear-gradient(175deg, #fff, #f0f4f8);
+  border-radius: 100px;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  min-height: 44px;
+  box-shadow:
+    inset 0 2px 2px #fff9, inset 0 -1px 2px #b4bdc863,
+    0 3px 0 #c2ced9, 0 4px 6px #2e49662e, 0 0 0 1px #98adc432;
+  transition: transform .13s, box-shadow .13s;
 }
-.buttons .button svg { fill: #fff; width: 50%; height: 50%; margin: 25%; }
-.buttons .button.plus svg, .buttons .button.minus svg { fill: #333; }
-.buttons .button.open { background: #4caf50 !important; }
+button svg { width: 23px; height: 23px; stroke: currentColor; stroke-width: 2; }
+button:focus-visible { outline: 3px solid #166696; outline-offset: 5px; }
+button:disabled { cursor: default; color: #758797; }
+button:enabled:active, .modes button[aria-pressed="true"] {
+  transform: translateY(3px);
+  box-shadow: inset 0 3px 6px #1e435532, 0 1px 1px #c6d3dc;
+}
+@media (hover:hover) {
+  button:enabled:hover { filter: brightness(1.025) saturate(1.2); }
+}
+.modes button { width: 29%; height: 50px; gap: 5px; }
+#cold { color: #2076ae; }
+#hot { color: #c25b1d; }
+#cold[aria-pressed="true"] { background: #c8eaff; }
+#hot[aria-pressed="true"] { background: #ffe4c7; }
+#open {
+  width: 64px;
+  height: 64px;
+  color: white;
+  background: linear-gradient(#ff987f 0%, #fa604b 87%);
+  box-shadow: inset 0 2px 3px #ffd9cf, 0 4px 0 #cb4c3d, 0 6px 9px #b4473447;
+}
+#open svg { width: 31px; height: 31px; stroke-width: 2.25; }
+#open[aria-pressed="true"], #open:active {
+  box-shadow: inset 0 3px 5px #ad372b66, 0 1px 1px #ac3f34;
+}
+#open[aria-pressed="true"] svg { filter: drop-shadow(0 0 4px #fff8d1); }
+.thermostat button { width: 54px; height: 54px; }
+.thermostat button svg { width: 24px; height: 24px; stroke-width: 2.5; }
+.lcd {
+  width: 43%;
+  min-width: 93px;
+  height: 78px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  border-radius: 15px;
+  color: #465d62;
+  background: linear-gradient(160deg, #c9d9da, #e2ebea);
+  box-shadow: inset 0 2px 5px #3c57646b, 0 1px 0 white;
+}
+[data-power="on"] .lcd { background: #daefff; color: var(--led); }
+[data-power="on"][data-mode="hot"] .lcd { background: #ffedd4; }
+.lcd > span { font-size: 12px; letter-spacing: .1em; }
+.lcd .reading { font-size: 46px; }
+.extras button { width: 46%; height: 45px; gap: 7px; }
+.extras svg { width: 20px; height: 20px; }
+.bars { display: flex; align-items: end; gap: 2px; height: 13px; }
+.bars i { width: 3px; border-radius: 1px; background: currentColor; height: 100%; }
+.bars i:first-child { height: 40%; }
+.bars i:nth-child(2) { height: 70%; }
+[data-fan="1"] .bars i:nth-child(n+2), [data-fan="2"] .bars i:last-child { opacity: .25; }
+#mute[aria-pressed="false"] .silent, #mute[aria-pressed="true"] .audible { display: none; }
 
-/* ===== 文字 ===== */
-h2 { height: 1.8rem; line-height: 2rem; font-weight: normal; font-size: .66rem; text-align: center; }
+@media (max-height: 680px), (max-width: 340px) {
+  body { padding: 12px 0 22px; }
+  header { margin-bottom: 22px; }
+  .remote { --pad: 14px; border-radius: 34px; padding-inline: 19px; }
+  #open { width: 55px; height: 55px; }
+  .modes button, .thermostat button { height: 46px; }
+  .thermostat button { width: 46px; }
+  .lcd { height: 68px; }
+  .lcd .reading { font-size: 40px; }
+  .wall { height: calc(31em + 11vh); }
+}
+@media (max-width: 310px) {
+  .remote { padding-inline: 12px; }
+  .modes button { gap: 2px; }
+  button { font-size: 13px; }
+  .extras button { gap: 4px; }
+}
+@media (orientation: landscape) and (max-height: 540px) and (min-width: 540px) {
+  main { display: grid; grid-template-columns: 1fr auto; justify-items: center; column-gap: 4vw; }
+  header { align-self: end; margin-bottom: 4vh; }
+  h1 { font-size: 22px; }
+  .wall { font-size: min(.44vw, 5.4px); height: calc(31em + 14vh); }
+  .remote { width: min(47vw, 320px); grid-area: 1 / 2 / 3; padding-inline: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  button, #wind, .louver, .temperature { transition: none; }
+  [data-power="on"] #wind i::after { animation: none; }
+}

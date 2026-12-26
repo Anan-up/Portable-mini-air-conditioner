@@ -1,265 +1,250 @@
-/* 便携小空调 —— 逻辑脚本
- * 复刻原版行为：开关机 / 制冷制热切换 / 温度调节（16-31°C）
- * 状态存 localStorage（30 天有效），音效用 WebAudio 合成，不依赖外部资源
- */
-(function () {
-  "use strict";
+(() => {
+  'use strict'
 
-  var TEMP_MIN = 16, TEMP_MAX = 31;
-  var EXPIRE_DAYS = 30;
-
-  /* ---------- 安全存储 ----------
-   * 某些环境（沙箱 iframe、隐私模式）会禁用 localStorage，
-   * 直接访问会抛 SecurityError 导致整个脚本崩溃，这里降级为内存存储 */
-  var storage = (function () {
-    try {
-      localStorage.setItem("__ac_test__", "1");
-      localStorage.removeItem("__ac_test__");
-      return localStorage;
-    } catch (e) {
-      var mem = {};
-      return {
-        getItem: function (k) { return k in mem ? mem[k] : null; },
-        setItem: function (k, v) { mem[k] = String(v); }
-      };
+  // 首次有声操作再解码。本地分文件版无法 fetch 文件，直接用媒体元素。
+  const audio = (() => {
+    const files = {
+      beep: './button.mp3',
+      start: './power.mp3',
+      wind: './operation.mp3'
     }
-  })();
+    const Engine = window.AudioContext || window.webkitAudioContext
+    const localFiles = location.protocol === 'file:' && !files.wind.startsWith('data:')
+    const playing = new Map()
+    let context, buffers, ready, revision = 0
 
-  /* ---------- 状态初始化 ---------- */
-  var now = parseInt(Date.now() / 1000, 10);
-  var month = new Date().getMonth() + 1;
-  // 11 月 ~ 次年 2 月默认制热，其余默认制冷
-  var seasonMode = (month >= 11 || month <= 2) ? "hot" : "cold";
-
-  var expiration = parseInt(storage.getItem("expirationTime") || "0", 10);
-  if (expiration > now && storage.getItem("mode")) {
-    // 有效期内，沿用上次设置
-  } else {
-    storage.setItem("mode", seasonMode);
-    storage.setItem("temperature", seasonMode === "cold" ? "22" : "28");
-  }
-  storage.setItem("expirationTime", String(now + EXPIRE_DAYS * 86400));
-
-  var state = {
-    power: false,
-    mode: storage.getItem("mode") || seasonMode,
-    temperature: parseInt(storage.getItem("temperature") || (seasonMode === "cold" ? "22" : "28"), 10)
-  };
-
-  /* ---------- DOM ---------- */
-  var $ = function (id) { return document.getElementById(id); };
-  var elTemp = $("tempNumber"),
-      elMode = $("modeText"),
-      elLed  = $("statusLed"),
-      elWind = $("wind"),
-      elPanel = document.querySelector(".ac .temperature"),
-      btnOpen = $("open");
-
-  /* ---------- 原版音效（来自原站 res.wx.qq.com） ----------
-   * button.mp3    按键"哔"声
-   * power.mp3     开机音（约 9 秒：哔声 + 风声渐强）
-   * operation.mp3 空调运行风声（循环） */
-  var SOUND_BUTTON = "./button.mp3",
-      SOUND_POWER = "./power.mp3",
-      SOUND_OPERATION = "./operation.mp3";
-
-  function play(audio) {
-    try {
-      audio.currentTime = 0;
-      var p = audio.play();
-      if (p && p.catch) p.catch(function () { /* 浏览器拦截时静默 */ });
-    } catch (e) { /* 无声也能玩 */ }
-  }
-
-  var audioButton = new Audio(SOUND_BUTTON);
-  audioButton.preload = "auto";
-  var soundButton = function () { play(audioButton); };
-
-  /* ---------- 风声引擎（WebAudio，复刻原版时序） ----------
-   * 原版逻辑（解包自原站 JS）：
-   *   开机：powerSound 从头播放，7.5 秒后 operationSound 从头接入
-   *        （两音频尾部/头部都是风声噪声，重叠 1.7 秒听感连续，无需淡化）
-   *   循环：风声每次播到约 59 秒处跳回 0.5 秒处循环（跳过开头的起音）
-   *   关机：原版直接掐断，这里优化为 0.6s 淡出
-   * 加载失败自动降级为普通 <audio> 播放。 */
-  var windOn, windOff;
-  (function () {
-    var ac = null, bufPower = null, bufOp = null, loadFailed = false;
-    var powerSrc = null, powerGain = null, opSrc = null, opGain = null;
-    var WIND_DELAY = 7.5,      // 风声在开机音第 7.5 秒时接入（原版定值）
-        LOOP_START = 0.5,      // 循环起点（原版定值，跳过开头起音）
-        LOOP_END = 59.0,       // 循环终点（原版：起点 + 58.5s 周期）
-        OFF_FADE = 0.6;
-
-    /* 降级方案：普通 <audio> + 定时器复刻原版时序（fetch/decode 不可用时） */
-    var elPower = new Audio(SOUND_POWER), elOp = new Audio(SOUND_OPERATION);
-    var tPower = null, tLoop = null;
-    function fallbackOn() {
-      fallbackOff();
-      play(elPower);
-      /* 预载风声：先播再暂停，消除 7.5 秒后接入时的加载空隙（原版同款技巧） */
+    function prepare() {
+      if (!Engine || localFiles) return
       try {
-        elOp.currentTime = 0;
-        var p = elOp.play();
-        if (p && p.catch) p.catch(function () {});
-        elOp.pause();
-      } catch (e) {}
-      tPower = setTimeout(function () {
-        play(elOp);
-        tLoop = setInterval(function () {
-          try { elOp.currentTime = 0.5; elOp.play(); } catch (e) {}
-        }, 58500);
-      }, 7500);
-    }
-    function fallbackOff() {
-      if (tPower) { clearTimeout(tPower); tPower = null; }
-      if (tLoop) { clearInterval(tLoop); tLoop = null; }
-      [elPower, elOp].forEach(function (a) { try { a.pause(); a.currentTime = 0; } catch (e) {} });
+        context = new Engine()
+        ready = Promise.all(Object.entries(files).map(async ([name, url]) => {
+          const data = await (await fetch(url)).arrayBuffer()
+          return [name, await context.decodeAudioData(data)]
+        })).then(entries => {
+          buffers = Object.fromEntries(entries)
+        }).catch(() => {
+          context.close().catch(() => {})
+          context = null
+        })
+      } catch { context = null }
     }
 
-    function ctx() {
-      if (!ac) {
-        var AC = window.AudioContext || window.webkitAudioContext;
-        ac = new AC();
+    // 统一两种播放方式的淡入、调速和停止，旧声音结束时不影响下一次开机。
+    function voice(name, volume, rate = 1, fade = 0) {
+      const previous = playing.get(name)
+      if (previous) previous.stop(0.012)
+      const loop = name === 'wind'
+      let set, stop
+      const end = () => {
+        if (playing.get(name)?.stop !== stop) return
+        playing.delete(name)
+        if (!playing.size && context) context.suspend().catch(() => {})
       }
-      if (ac.state === "suspended") ac.resume();
-      return ac;
+
+      if (buffers) {
+        const node = context.createBufferSource()
+        const gain = context.createGain()
+        node.buffer = buffers[name]
+        node.loop = loop
+        node.playbackRate.value = rate
+        gain.gain.value = fade ? 0 : volume
+        node.connect(gain).connect(context.destination)
+        node.onended = () => {
+          node.disconnect()
+          gain.disconnect()
+          end()
+        }
+        set = (level, speed, seconds) => {
+          const now = context.currentTime
+          gain.gain.setTargetAtTime(level, now, seconds / 4)
+          node.playbackRate.setTargetAtTime(speed, now, seconds / 3)
+        }
+        stop = seconds => {
+          set(0, loop ? 0.65 : rate, seconds)
+          node.stop(context.currentTime + seconds)
+        }
+        if (fade) set(volume, rate, fade)
+        node.start()
+      } else {
+        const node = new Audio(files[name])
+        node.loop = loop
+        node.preservesPitch = false
+        node.playbackRate = rate
+        node.volume = fade ? 0 : volume
+        node.onended = node.onerror = end
+        let timer
+        set = (level, speed, seconds) => {
+          clearInterval(timer)
+          const from = node.volume, start = performance.now()
+          node.playbackRate = speed
+          timer = setInterval(() => {
+            const t = Math.min(1, (performance.now() - start) / (seconds * 1000))
+            node.volume = from + (level - from) * t
+            if (t === 1) {
+              clearInterval(timer)
+              if (!level) { node.pause(); end() }
+            }
+          }, 24)
+        }
+        stop = seconds => {
+          if (seconds > 0.03) return set(0, rate, seconds)
+          clearInterval(timer)
+          node.pause()
+          end()
+        }
+        if (fade) set(volume, rate, fade)
+        node.play().catch(end)
+      }
+      playing.set(name, { set, stop })
     }
-    function decode(url) {
-      return fetch(url)
-        .then(function (r) { return r.arrayBuffer(); })
-        .then(function (ab) { return ctx().decodeAudioData(ab); });
-    }
-    /* 页面加载即预解码，保证按键零延迟（AudioContext 挂起状态也可解码） */
-    var ready = Promise.all([decode(SOUND_POWER), decode(SOUND_OPERATION)])
-      .then(function (b) { bufPower = b[0]; bufOp = b[1]; })
-      .catch(function () { loadFailed = true; });
 
-    function killNodes(fade) {
-      if (!ac || (!powerSrc && !opSrc)) return;
-      var t = ac.currentTime;
-      [powerGain, opGain].forEach(function (g) {
-        if (!g) return;
-        try {
-          g.gain.cancelScheduledValues(t);
-          g.gain.setValueAtTime(g.gain.value, t);
-          g.gain.linearRampToValueAtTime(0.0001, t + fade);
-        } catch (e) {}
-      });
-      var ps = powerSrc, os = opSrc;
-      powerSrc = powerGain = opSrc = opGain = null;
-      [ps, os].forEach(function (s) {
-        if (!s) return;
-        try { s.stop(t + fade + 0.1); } catch (e) {}
-      });
+    function apply({ power, muted, fan }, event) {
+      if (muted || !power) {
+        for (const track of playing.values()) track.stop(muted ? 0.015 : 0.48)
+        if (!muted && event === 'power') voice('beep', 0.64, 0.87)
+        return
+      }
+      if (event !== 'mute') voice('beep', event === 'power' ? 0.66 : 0.52)
+      const gain = [0, 0.23, 0.4, 0.65][fan]
+      const rate = [0, 0.83, 1, 1.13][fan]
+      const wind = playing.get('wind')
+      if (wind && event === 'setting') {
+        wind.set(gain, rate, 0.7)
+      } else {
+        if (event === 'power') voice('start', 0.65)
+        voice('wind', gain, rate, event === 'power' ? 1.8 : 0.35)
+      }
     }
 
-    windOn = function () {
-      ready.then(function () {
-        if (loadFailed || !bufPower || !bufOp) return fallbackOn();
-        if (!state.power) return; // 等待解码期间已被关机
-        try {
-          var c = ctx();
-          killNodes(0);
-          var t = c.currentTime + 0.03;
+    function update(state, event) {
+      if (event === 'init') return
+      const token = ++revision
+      // 待机时取消静音无需启动音频设备，也不要唤醒已挂起的上下文。
+      if (event === 'mute' && !state.power && !state.muted) return
+      if (!state.muted && !ready && !context) prepare()
+      if (!state.muted && context?.state === 'suspended') context.resume().catch(() => {})
+      if (ready && !buffers) {
+        ready.then(() => {
+          if (token !== revision) return
+          apply(state, event)
+          if (!playing.size && context) context.suspend().catch(() => {})
+        })
+      } else {
+        apply(state, event)
+      }
+    }
 
-          /* 开机音：从头完整播放，尾部 1.7 秒与风声自然重叠 */
-          powerSrc = c.createBufferSource();
-          powerSrc.buffer = bufPower;
-          powerGain = c.createGain();
-          powerGain.gain.value = 1;
-          powerSrc.connect(powerGain);
-          powerGain.connect(c.destination);
+    return { update }
+  })()
 
-          /* 循环风声：7.5 秒时从头接入，此后在 [0.5s, 59s] 区间循环 */
-          opSrc = c.createBufferSource();
-          opSrc.buffer = bufOp;
-          opSrc.loop = true;
-          opSrc.loopStart = LOOP_START;
-          opSrc.loopEnd = LOOP_END;
-          opGain = c.createGain();
-          opSrc.connect(opGain);
-          opGain.connect(c.destination);
+  const byId = id => document.getElementById(id)
+  const MIN = 16, MAX = 31
+  const STORAGE_KEY = 'portable-ac.settings'
+  const LIFETIME = 30 * 86400 * 1000
+  const winds = ['', '低风', '中风', '高风']
 
-          /* 50ms 淡入仅用于防爆音，不改变原版的重叠衔接设计 */
-          var opStart = t + WIND_DELAY;
-          opGain.gain.setValueAtTime(0.0001, opStart);
-          opGain.gain.linearRampToValueAtTime(1, opStart + 0.05);
-
-          powerSrc.start(t);
-          opSrc.start(opStart, 0);
-        } catch (e) { fallbackOn(); }
-      });
-    };
-
-    windOff = function () {
-      killNodes(OFF_FADE);
-      fallbackOff();
-    };
-  })();
-
-  /* 开机：先响真实的"叮"（button.mp3 原版提示音），再接风声启动音 */
-  var soundPowerOn = function () { play(audioButton); windOn(); };
-  // 关机：风声缓缓淡出，留一声短"哔"确认
-  var soundPowerOff = function () { windOff(); play(audioButton); };
-
-  /* ---------- 渲染 ---------- */
-  function render() {
-    if (state.power) {
-      elPanel.style.display = "block";
-      elLed.classList.add("on");
-      elWind.style.opacity = "1";
-      elWind.classList.add("blow");
-      btnOpen.classList.add("open");
-      elMode.textContent = state.mode === "cold" ? "❄ 制冷" : "☀ 制热";
-      elTemp.textContent = state.temperature;
-    } else {
-      elPanel.style.display = "none";
-      elLed.classList.remove("on");
-      elWind.style.opacity = "0";
-      elWind.classList.remove("blow");
-      btnOpen.classList.remove("open");
+  function loadSettings() {
+    const month = new Date().getMonth() + 1
+    const winter = month >= 11 || month <= 2
+    const defaults = { mode: winter ? 'hot' : 'cold', temperature: winter ? 28 : 22, fan: 2, muted: false }
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY)
+      // 兼容原版的三个独立字段，原版过期时间以秒存储。
+      const saved = raw ? JSON.parse(raw) : {
+        mode: localStorage.getItem('mode'),
+        temperature: Number(localStorage.getItem('temperature')),
+        expires: Number(localStorage.getItem('expirationTime')) * 1000
+      }
+      if (!Number.isFinite(saved?.expires) || saved.expires <= Date.now()) return defaults
+      const { mode, temperature, fan, muted } = saved
+      if (mode !== 'cold' && mode !== 'hot') return defaults
+      if (!Number.isInteger(temperature) || temperature < MIN || temperature > MAX) return defaults
+      return { mode, temperature, fan: [1, 2, 3].includes(fan) ? fan : 2, muted: muted === true }
+    } catch {
+      return defaults
     }
   }
 
-  function save() {
-    storage.setItem("mode", state.mode);
-    storage.setItem("temperature", String(state.temperature));
+  const state = { power: false, ...loadSettings() }
+  function saveSettings() {
+    const { mode, temperature, fan, muted } = state
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        mode, temperature, fan, muted, expires: Date.now() + LIFETIME
+      }))
+    } catch { /* 隐私模式或空间不足时，仍可在当前页面操作。 */ }
   }
 
-  /* ---------- 交互 ---------- */
-  $("open").addEventListener("click", function () {
-    state.power = !state.power;
-    state.power ? soundPowerOn() : soundPowerOff();
-    render();
-  });
-
-  $("cold").addEventListener("click", function () {
-    if (!state.power) return;
-    if (state.mode !== "cold") { state.mode = "cold"; save(); soundButton(); render(); }
-  });
-
-  $("hot").addEventListener("click", function () {
-    if (!state.power) return;
-    if (state.mode !== "hot") { state.mode = "hot"; save(); soundButton(); render(); }
-  });
-
-  $("plus").addEventListener("click", function () {
-    if (!state.power) return;
-    if (state.temperature < TEMP_MAX) {
-      state.temperature++;
-      save(); soundButton(); render();
+  function render(event) {
+    const { power, mode, temperature, fan, muted } = state
+    const modeName = mode === 'cold' ? '制冷' : '制热'
+    const windName = winds[fan]
+    const soundName = muted ? '已静音' : '音效开'
+    const body = document.body
+    body.dataset.power = power ? 'on' : 'off'
+    body.dataset.mode = mode
+    body.dataset.fan = fan
+    byId('tempNumber').textContent = byId('setting').textContent = temperature
+    byId('modeText').textContent = modeName
+    document.querySelector('.temperature').setAttribute('aria-hidden', !power)
+    byId('open').setAttribute('aria-pressed', power)
+    byId('open').title = power ? '关机' : '开机'
+    for (const id of ['hot', 'cold']) {
+      byId(id).disabled = !power
+      byId(id).setAttribute('aria-pressed', power && mode === id)
     }
-  });
+    byId('plus').disabled = !power || temperature === MAX
+    byId('minus').disabled = !power || temperature === MIN
+    byId('fanSpeed').disabled = !power
+    byId('fanLabel').textContent = windName
+    byId('fanSpeed').setAttribute('aria-label', '切换风速，当前' + windName)
+    byId('fanSpeed').title = '切换至' + winds[fan % 3 + 1]
+    byId('mute').setAttribute('aria-pressed', muted)
+    byId('mute').title = muted ? '开启音效' : '静音'
+    byId('soundLabel').textContent = soundName
+    byId('announcement').textContent = [
+      power ? modeName + temperature + '摄氏度，' + windName : '待机', soundName
+    ].join('，')
+    if (event === 'setting' || event === 'mute') saveSettings()
+    audio.update(state, event)
+  }
 
-  $("minus").addEventListener("click", function () {
-    if (!state.power) return;
-    if (state.temperature > TEMP_MIN) {
-      state.temperature--;
-      save(); soundButton(); render();
+  byId('open').addEventListener('click', () => {
+    state.power = !state.power
+    render('power')
+  })
+  byId('mute').addEventListener('click', () => {
+    state.muted = !state.muted
+    render('mute')
+  })
+  for (const mode of ['cold', 'hot']) {
+    byId(mode).addEventListener('click', () => {
+      if (mode === state.mode) return
+      state.mode = mode
+      render('setting')
+    })
+  }
+  byId('fanSpeed').addEventListener('click', () => {
+    state.fan = state.fan % 3 + 1
+    render('setting')
+  })
+  for (const id of ['minus', 'plus']) {
+    byId(id).addEventListener('click', () => {
+      state.temperature += id === 'plus' ? 1 : -1
+      render('setting')
+    })
+  }
+
+  document.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return
+    const key = event.key.toLowerCase()
+    if (event.repeat && (key === 'p' || key === 'm')) return
+    const shortcuts = { arrowup: 'plus', arrowdown: 'minus', p: 'open', m: 'mute' }
+    const button = byId(shortcuts[key])
+    if (button && !button.disabled) {
+      event.preventDefault()
+      button.click()
     }
-  });
-
-  /* ---------- 启动 ---------- */
-  render();
-})();
+  })
+  render('init')
+})()

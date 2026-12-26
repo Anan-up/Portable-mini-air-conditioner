@@ -1,39 +1,37 @@
-[English](README.md) | [简体中文](README_Simplified_Chinese.md) | [繁體中文](README_Classical_Chinese.md)
+[English](README.md) · [简体中文](README_Simplified_Chinese.md) · [繁體中文](README_Classical_Chinese.md)
 
-## Project Overview: Portable Mini AC for WeChat Moments
+# Portable Mini Air Conditioner
 
-This is a **pure front-end, single-file fun web page** — a simulated air conditioner in the browser that can be **switched on/off, set to cooling/heating, and temperature-adjusted**, complete with button beeps and fan-wind sound. It belongs to the classic prank/meme genre that went viral in WeChat Moments (sending someone a link saying "It's hot — here's an AC for you"). All resources are embedded inline; it depends on no external server, so just double-click the file to play.
+A pocket-sized AC for your browser. Send a friend a cool breeze, complete with the sound of the fan.
 
-### Technical Composition
+<p align="center">
+  <img src="all-files/Air-conditioner.png" width="420" alt="The mini AC in cooling mode with a 22°C setpoint and medium fan speed">
+</p>
 
-| Part | Implementation |
-|---|---|
-| Size | ~760 KB, single HTML file, **zero external requests** (verified by a full-text scan — no external links) |
-| UI | The AC unit drawn in pure CSS + 3 animated "cold air" streams; button icons are inline SVGs (snowflake / power / sun / temperature up & down) |
-| Digit font | A base64-embedded TTF font giving the temperature display a seven-segment digital look |
-| Audio | 3 MP3 clips (button beep, ~9s startup sound, looping wind) embedded as base64 data URIs |
-| State storage | `localStorage` persists mode and temperature for **30 days**; when localStorage is disabled (e.g. private mode), it automatically falls back to in-memory storage to prevent script crashes |
+Download [index.html](index.html) from the repository root and open it in a browser. The graphics, digital font and three sound effects are embedded. It works offline without installation or a server.
 
-### Core Interaction Logic
+## Remote control
 
-- **Five buttons**: power, cooling ❄, heating ☀, temperature up, temperature down
-- **Temperature range**: 16–31°C; adjusting temperature or switching modes does nothing while the unit is off (mimicking a real AC)
-- **Seasonal defaults**: November through February defaults to heating at 28°C; other months default to cooling at 22°C — after the 30-day expiry, reopening the page resets to the seasonal default automatically
-- On power on/off, the panel, indicator light, and airflow animation show/hide in sync
+| Button | Action | Shortcut |
+| --- | --- | --- |
+| Red power button | Turn the unit on or off and move the vent | P |
+| 制冷 / 制热 | Select cooling or heating. The display and airflow change color. | — |
+| ＋ / － | Adjust the setpoint in 1°C steps from 16°C to 31°C | ↑ / ↓ |
+| Fan speed | Cycle through low, medium and high. The sound and animation follow the speed. | — |
+| Sound | Mute or restore all sounds, even in standby | M |
 
-### The Most Crafted Part: The Wind-Sound Engine
+The unit starts in standby. Use Tab to move between buttons and Space or Enter to activate them. The page follows the system color scheme and reduced motion preference.
 
-The JS comments explicitly state it "replicates the original timing," and the implementation shows real care:
+## Settings and sound
 
-- Plays via the **WebAudio API**: after the startup sound plays for 7.5 seconds, the looping wind sound joins from its beginning; both the tail and head are wind noise, **overlapping by about 1.7 seconds** for a perceptually seamless transition
-- The wind loops within the **0.5s–59s** window, skipping the initial attack
-- On shutdown, the sound isn't cut off abruptly — it **fades out over 0.6 seconds**, followed by a short "beep"
-- If `fetch`/`decodeAudioData` is unavailable, it falls back to plain `<audio>` + timers, and pre-loads by playing then pausing to eliminate the joining gap
-- Audio is pre-decoded on page load, guaranteeing zero-latency button sounds
+- From November through February, the default is heating at 28°C. The rest of the year, it is cooling at 22°C. The browser saves mode, temperature, fan speed and mute preferences for 30 days after the last change. If storage is blocked, controls still work for the current session.
+- Audio loads on the first audible action. The wind loop uses a crossfade at the seam, changes speed smoothly and fades out on shutdown. The wind sound was adapted from the existing recording credited in its metadata to InspectorJ, “28.9.17”.
 
-### project screenshot
+## Files
 
-![project-screenshot](all-files/Air-conditioner.png)
+The root `index.html` and [all-files/index-single.html](all-files/index-single.html) are identical offline copies. The repository root can also serve as the entry point for a static site.
+
+The editable version starts at [all-files/index.html](all-files/index.html). After changing the HTML, CSS, JavaScript or assets in that directory, developers can run `node all-files/build.mjs` to refresh both offline copies. The release includes the generated files.
 
 ## License
 
